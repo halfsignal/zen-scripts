@@ -1,0 +1,880 @@
+/*
+ RIFT V2.1 - Fortnite / Cronus Zen / PlayStation controller
+ Native GPC source. Target: modern Zen Studio compiler.
+
+ Two modes only: Build and Zero Build. No weapon profiles.
+ Build default: ALWAYS activation, independent hip/ADS strength and speed.
+ Zero Build default: AIM OR FIRE. Hold-L3 Simple Edit is enabled in Build.
+ Recoil, rapid fire, and hair triggers are opt-in.
+
+ Shake levels output 0, 4, 7, 10, 14 or 20 stick percentage points.
+ Fresh defaults: Build High hip / Medium ADS; Zero Build Medium hip / ADS.
+ Set the corresponding speed to Off to disable that context independently.
+ Expert > Shake Ceiling limits output when Aim Style is Tweak.
+ Existing V2 saves load with their original selections and the stronger levels.
+ A legacy Tweak Cap of 6 is upgraded to 20. Press Cross to save the upgrade.
+
+ Hold L3      : repeat Simple Edit; release to stop
+ L2 + OPTIONS  : open/close OLED menu
+ L2 + TOUCH    : master bypass
+ L2 + UP       : toggle Build / Zero Build
+ L2 + DOWN     : resync to combat / cancel generated actions
+ Menu: L1/R1 page, Up/Down item, Left/Right value,
+ Cross save, Circle close, Square item default, Triangle reload.
+
+ This script reads controller input, not game state or enemies.
+ Tweak is an experimental input pattern; calibrate in game.
+*/
+
+// 1. Definitions: change these ONLY if your in-game binds differ.
+define B_ADS       = PS4_L2;
+define B_FIRE      = PS4_R2;
+define B_BUILD     = PS4_CIRCLE;
+define B_EDIT      = PS4_L3;
+define B_RESET     = PS4_R3;
+define B_CONFIRM   = PS4_L2;
+define B_RESET_KEY = PS4_DOWN;
+define B_PICKAXE   = PS4_TRIANGLE;
+define B_PREV      = PS4_L1;
+define B_NEXT      = PS4_R1;
+define G_COUNT     = 16;
+define P_COUNT     = 15;
+define CFG_COUNT   = 46;
+define SCHEMA      = 30503;
+define SCHEMA_V2   = 30502;
+define TRIGGER_MIN = 20;
+define G_MODE = 0;
+define G_EDIT = 1;
+define G_RESET = 2;
+define G_ADS = 3;
+define G_DZ = 4;
+define G_HAIR = 5;
+define G_TRACK = 6;
+define G_STEP = 7;
+define G_PULSE = 8;
+define G_GUARD = 9;
+define G_INVERT = 10;
+define G_CUTOFF = 11;
+define G_TWEAK = 12;
+define G_CAP = 13;
+define G_DETAILS = 14;
+define G_GAP = 15;
+define P_RECOIL = 0;
+define P_START = 1;
+define P_END = 2;
+define P_HORIZ = 3;
+define P_RAMP = 4;
+define P_DELAY = 5;
+define P_SHAKE = 6;
+define P_RADIUS = 7;
+define P_SPEED = 8;
+define P_RAPID = 9;
+define P_ON = 10;
+define P_OFF = 11;
+define P_HIP = 12;
+define P_HIPSPEED = 13;
+define P_SHAPE = 14;
+define T_TITLE = 0;
+define T_GLOBAL = 9;
+define T_BUILD = 18;
+define T_ZERO = 24;
+define T_SIMPLE = 35;
+define T_CLASSIC = 42;
+define T_ON = 50;
+define T_OFF = 53;
+define T_ADS = 57;
+define T_ADSFIRE = 66;
+define T_FIRE = 79;
+define T_EITHER = 89;
+define T_ALWAYS = 101;
+define T_MICRO = 108;
+define T_ORBIT = 114;
+define T_QUICK = 120;
+define T_EXPERT = 126;
+define T_VLOW = 133;
+define T_LOW = 142;
+define T_MEDIUM = 146;
+define T_HIGH = 153;
+define T_MAX = 158;
+define T_SLOW = 162;
+define T_EASY = 167;
+define T_NORMAL = 172;
+define T_FAST = 179;
+define T_VFAST = 184;
+define T_RING = 194;
+define T_DIAMOND = 199;
+define T_SWAY = 207;
+define T_HIPLIVE = 212;
+define T_ADSLIVE = 223;
+define T_MANUAL = 234;
+define T_BYPASS = 245;
+define T_COMBAT = 252;
+define T_BUILDING = 259;
+define T_EDITING = 268;
+define T_TOOL = 281;
+define T_RESET = 289;
+define T_IDLE_HELP = 303;
+define T_MENU_HELP = 319;
+define T_PENDING = 334;
+define T_SAVED = 336;
+define T_LOADED = 342;
+define T_SETTING_0 = 351;
+define T_SETTING_1 = 361;
+define T_SETTING_2 = 371;
+define T_SETTING_3 = 385;
+define T_SETTING_4 = 395;
+define T_SETTING_5 = 408;
+define T_SETTING_6 = 422;
+define T_SETTING_7 = 434;
+define T_SETTING_8 = 450;
+define T_SETTING_9 = 464;
+define T_SETTING_10 = 478;
+define T_SETTING_11 = 492;
+define T_SETTING_12 = 508;
+define T_SETTING_13 = 518;
+define T_SETTING_14 = 532;
+define T_SETTING_15 = 544;
+define T_SETTING_16 = 558;
+define T_SETTING_17 = 565;
+define T_SETTING_18 = 580;
+define T_SETTING_19 = 593;
+define T_SETTING_20 = 608;
+define T_SETTING_21 = 623;
+define T_SETTING_22 = 639;
+define T_SETTING_23 = 650;
+define T_SETTING_24 = 663;
+define T_SETTING_25 = 673;
+define T_SETTING_26 = 684;
+define T_SETTING_27 = 698;
+define T_SETTING_28 = 711;
+define T_SETTING_29 = 724;
+define T_SETTING_30 = 734;
+
+// 2. Read-only data and metadata. Strings avoid printf/print version differences.
+data (
+    82, 73, 70, 84, 32, 50, 46, 49, 0, 83, 69, 84, 84, 73, 78, 71, 83, 0, 66, 85, 73, 76, 68, 0,
+    90, 69, 82, 79, 32, 66, 85, 73, 76, 68, 0, 83, 73, 77, 80, 76, 69, 0, 67, 76, 65, 83, 83, 73,
+    67, 0, 79, 78, 0, 79, 70, 70, 0, 65, 73, 77, 32, 79, 78, 76, 89, 0, 65, 73, 77, 32, 65, 78,
+    68, 32, 70, 73, 82, 69, 0, 70, 73, 82, 69, 32, 79, 78, 76, 89, 0, 65, 73, 77, 32, 79, 82, 32,
+    70, 73, 82, 69, 0, 65, 76, 87, 65, 89, 83, 0, 84, 87, 69, 65, 75, 0, 79, 82, 66, 73, 84, 0,
+    81, 85, 73, 67, 75, 0, 69, 88, 80, 69, 82, 84, 0, 86, 69, 82, 89, 32, 76, 79, 87, 0, 76, 79,
+    87, 0, 77, 69, 68, 73, 85, 77, 0, 72, 73, 71, 72, 0, 77, 65, 88, 0, 83, 76, 79, 87, 0, 69,
+    65, 83, 89, 0, 78, 79, 82, 77, 65, 76, 0, 70, 65, 83, 84, 0, 86, 69, 82, 89, 32, 70, 65, 83,
+    84, 0, 82, 73, 78, 71, 0, 68, 73, 65, 77, 79, 78, 68, 0, 83, 87, 65, 89, 0, 72, 73, 80, 32,
+    65, 67, 84, 73, 86, 69, 0, 65, 68, 83, 32, 65, 67, 84, 73, 86, 69, 0, 77, 65, 78, 85, 65, 76,
+    32, 65, 73, 77, 0, 66, 89, 80, 65, 83, 83, 0, 67, 79, 77, 66, 65, 84, 0, 66, 85, 73, 76, 68,
+    73, 78, 71, 0, 69, 68, 73, 84, 32, 47, 32, 71, 85, 65, 82, 68, 0, 80, 73, 67, 75, 65, 88, 69,
+    0, 77, 65, 67, 82, 79, 32, 82, 85, 78, 78, 73, 78, 71, 0, 76, 50, 43, 79, 80, 84, 73, 79, 78,
+    83, 32, 77, 69, 78, 85, 0, 85, 47, 68, 32, 76, 47, 82, 32, 88, 32, 83, 65, 86, 69, 0, 42, 0,
+    83, 65, 86, 69, 68, 0, 82, 69, 76, 79, 65, 68, 69, 68, 0, 71, 65, 77, 69, 32, 77, 79, 68, 69,
+    0, 69, 68, 73, 84, 32, 84, 89, 80, 69, 0, 69, 68, 73, 84, 32, 82, 69, 80, 69, 65, 84, 69, 82,
+    0, 65, 68, 83, 32, 83, 67, 65, 76, 69, 0, 83, 84, 73, 67, 75, 32, 70, 73, 76, 84, 69, 82, 0,
+    72, 65, 73, 82, 32, 84, 82, 73, 71, 71, 69, 82, 83, 0, 66, 85, 73, 76, 68, 32, 80, 65, 85, 83,
+    69, 0, 67, 76, 65, 83, 83, 73, 67, 32, 83, 84, 69, 80, 32, 77, 83, 0, 69, 68, 73, 84, 32, 80,
+    82, 69, 83, 83, 32, 77, 83, 0, 69, 68, 73, 84, 32, 80, 65, 85, 83, 69, 32, 77, 83, 0, 73, 78,
+    86, 69, 82, 84, 69, 68, 32, 76, 79, 79, 75, 0, 77, 65, 78, 85, 65, 76, 32, 84, 65, 75, 69, 79,
+    86, 69, 82, 0, 65, 73, 77, 32, 83, 84, 89, 76, 69, 0, 83, 72, 65, 75, 69, 32, 67, 69, 73, 76,
+    73, 78, 71, 0, 77, 69, 78, 85, 32, 68, 69, 84, 65, 73, 76, 0, 82, 69, 80, 69, 65, 84, 32, 71,
+    65, 80, 32, 77, 83, 0, 82, 69, 67, 79, 73, 76, 0, 82, 69, 67, 79, 73, 76, 32, 83, 84, 65, 82,
+    84, 32, 37, 0, 82, 69, 67, 79, 73, 76, 32, 69, 78, 68, 32, 37, 0, 82, 69, 67, 79, 73, 76, 32,
+    72, 79, 82, 73, 90, 32, 37, 0, 82, 69, 67, 79, 73, 76, 32, 82, 65, 77, 80, 32, 77, 83, 0, 82,
+    69, 67, 79, 73, 76, 32, 68, 69, 76, 65, 89, 32, 77, 83, 0, 65, 73, 77, 32, 65, 67, 84, 73, 86,
+    69, 0, 65, 68, 83, 32, 83, 84, 82, 69, 78, 71, 84, 72, 0, 65, 68, 83, 32, 83, 80, 69, 69, 68,
+    0, 82, 65, 80, 73, 68, 32, 70, 73, 82, 69, 0, 82, 65, 80, 73, 68, 32, 72, 79, 76, 68, 32, 77,
+    83, 0, 82, 65, 80, 73, 68, 32, 71, 65, 80, 32, 77, 83, 0, 72, 73, 80, 32, 83, 84, 82, 69, 78,
+    71, 84, 72, 0, 72, 73, 80, 32, 83, 80, 69, 69, 68, 0, 80, 65, 84, 84, 69, 82, 78, 0
+);
+
+const int8 LIMIT_MIN[] = { 0, 0, 0, 50, 0, 0, 0, 20, 20, 0, 0, 10, 0, 0, 0, 50, 0, 0, 0, -30, 100, 0, 0, 0, 0, 0, 20, 20, 0, 0, 0 };
+const int16 LIMIT_MAX[] = { 1, 1, 1, 150, 15, 1, 1, 150, 120, 300, 1, 100, 1, 20, 1, 500, 1, 50, 50, 30, 2000, 500, 5, 5, 5, 1, 200, 300, 5, 5, 2 };
+const int16 DEFAULTS[] = { 0, 0, 1, 100, 0, 0, 1, 50, 50, 30, 0, 75, 1, 20, 0, 100, 0, 10, 16, 0, 600, 80, 3, 3, 3, 0, 40, 90, 3, 4, 0 };
+const int8 STEPS[] = { 1, 1, 1, 5, 1, 1, 1, 5, 5, 10, 1, 5, 1, 1, 1, 10, 1, 1, 1, 1, 50, 10, 1, 1, 1, 1, 5, 5, 1, 1, 1 };
+const int16 NAMES[] = { T_SETTING_0, T_SETTING_1, T_SETTING_2, T_SETTING_3, T_SETTING_4, T_SETTING_5, T_SETTING_6, T_SETTING_7, T_SETTING_8, T_SETTING_9, T_SETTING_10, T_SETTING_11, T_SETTING_12, T_SETTING_13, T_SETTING_14, T_SETTING_15, T_SETTING_16, T_SETTING_17, T_SETTING_18, T_SETTING_19, T_SETTING_20, T_SETTING_21, T_SETTING_22, T_SETTING_23, T_SETTING_24, T_SETTING_25, T_SETTING_26, T_SETTING_27, T_SETTING_28, T_SETTING_29, T_SETTING_30 };
+const int8 MODE_NAMES[] = { T_BUILD, T_ZERO };
+const int8 BASIC_GLOBAL[] = { G_MODE, G_EDIT, G_RESET, G_TWEAK, G_TRACK, G_DETAILS };
+const int8 BASIC_MODE[] = { P_SHAKE, P_HIP, P_RADIUS, P_HIPSPEED, P_SPEED, P_SHAPE, P_RECOIL, P_RAPID };
+const uint8 LEVEL_NAMES[] = { T_OFF, T_VLOW, T_LOW, T_MEDIUM, T_HIGH, T_MAX };
+const uint8 SPEED_NAMES[] = { T_OFF, T_SLOW, T_EASY, T_NORMAL, T_FAST, T_VFAST };
+const int8 ACTIVE_NAMES[] = { T_OFF, T_ADS, T_FIRE, T_EITHER, T_ADSFIRE, T_ALWAYS };
+const uint8 SHAPE_NAMES[] = { T_RING, T_DIAMOND, T_SWAY };
+const int8 AMPLITUDE[] = { 0, 4, 7, 10, 14, 20 };
+const int8 SPEED_MS[] = { 0, 80, 50, 30, 20, 10 };
+const int8 WAVE_X[] = { 100, 71, 0, -71, -100, -71, 0, 71 };
+const int8 WAVE_Y[] = { 0, 71, 100, 71, 0, -71, -100, -71 };
+
+const int8 DIAMOND_X[] = { 100, 50, 0, -50, -100, -50, 0, 50 };
+const int8 DIAMOND_Y[] = { 0, 50, 100, 50, 0, -50, -100, -50 };
+
+// 3. No static remaps. Fortnite must use the matching in-game bindings.
+
+// 4. Globals. GPC declarations stay outside main/init/functions.
+int cfg[CFG_COUNT];
+int raw[28];
+int previous[28];
+int edge[28];
+int enabled = 1;
+int base;
+int dt;
+int idx;
+int meta;
+int dirty;
+int saved_schema;
+int menu_open;
+int menu_page;
+int menu_item;
+int menu_index;
+int menu_meta;
+int menu_direction;
+int repeat_direction;
+int repeat_timer;
+int repeat_event;
+int neutral_latch = 1;
+int command_frame;
+int building;
+int editing;
+int pickaxe;
+int guard_timer;
+int reset_stage;
+int reset_timer;
+int reset_duration;
+int simple_clock;
+int simple_active;
+int combat_ready;
+int firing;
+int fire_elapsed;
+int rapid_clock;
+int shake_clock;
+int shake_phase;
+int shake_active;
+int shake_strength;
+int shake_delay;
+int aim_ads;
+int aim_fire;
+int wave_x;
+int wave_y;
+int stick_extent;
+int full_strength_extent;
+int look_x;
+int look_y;
+int recoil_value;
+int ramp_time;
+int ramp_percent;
+int status_code;
+int old_status = -1;
+int screen_dirty = 1;
+int screen_timer;
+int notice;
+int notice_timer;
+int text_index;
+int text_char;
+int number_count;
+int number_divisor;
+int number_x;
+
+// 5. Init: defaults first; load only a matching saved schema.
+init {
+    defaults_all();
+    load_settings();
+}
+
+// 6. Main: raw snapshot -> command/UI -> state -> output -> display.
+main {
+    dt = bound(get_rtime(), 1, 100);
+    for(idx = 0; idx < 28; idx++) {
+        raw[idx] = get_ival(idx);
+        edge[idx] = raw[idx] > 0 && previous[idx] <= 0;
+        previous[idx] = raw[idx];
+    }
+    guard_timer = bound(guard_timer - dt, 0, 1000);
+    notice_timer = bound(notice_timer - dt, 0, 1200);
+    if(notice && notice_timer == 0) {
+        notice = 0;
+        screen_dirty = 1;
+    }
+    command_frame = 0;
+    combat_ready = 0;
+    simple_active = 0;
+    shake_active = 0;
+    shake_strength = 0;
+
+    // Commands use raw edges so synthesized buttons never trigger commands.
+    if(raw[B_ADS] > TRIGGER_MIN && edge[PS4_TOUCH]) {
+        enabled = !enabled;
+        menu_open = 0;
+        neutral_latch = 1;
+        reset_runtime();
+        screen_dirty = 1;
+    } else if(raw[B_ADS] > TRIGGER_MIN && edge[PS4_OPTIONS]) {
+        menu_open = !menu_open;
+        neutral_latch = 1;
+        repeat_direction = 0;
+        reset_runtime();
+        screen_dirty = 1;
+    }
+
+    if(menu_open) {
+        menu_controls();
+        mute_controls();
+    } else if(neutral_latch) {
+        // No held menu buttons leak into gameplay after closing/bypassing.
+        mute_controls();
+        if(controls_released()) {
+            neutral_latch = 0;
+        }
+    } else if(enabled) {
+        if(raw[B_ADS] > TRIGGER_MIN) {
+            if(raw[PS4_UP] || raw[PS4_DOWN]) {
+                command_frame = 1;
+                set_val(PS4_UP, 0);
+                set_val(PS4_DOWN, 0);
+                reset_runtime();
+                guard_timer = cfg[G_GUARD];
+            }
+            if(edge[PS4_UP] && !edge[PS4_DOWN]) {
+                cfg[G_MODE] = !cfg[G_MODE];
+                dirty = 1;
+                screen_dirty = 1;
+            }
+        }
+
+        base = G_COUNT + cfg[G_MODE] * P_COUNT;
+        if(!command_frame) {
+            track_state();
+            run_simple();
+            if(cfg[G_MODE] == 0 && cfg[G_EDIT] == 1 && cfg[G_RESET] && edge[B_RESET_KEY]
+               && raw[B_ADS] <= TRIGGER_MIN && !raw[B_FIRE] && !pickaxe
+               && reset_stage == 0) {
+                reset_stage = 1;
+                reset_timer = 0;
+                editing = 0;
+                fire_elapsed = 0;
+                rapid_clock = 0;
+                shake_clock = 0;
+            }
+            if(cfg[G_MODE] == 0 && cfg[G_EDIT] == 1 && cfg[G_RESET] && raw[B_RESET_KEY]) {
+                set_val(B_RESET_KEY, 0);
+            }
+
+            if(reset_stage) {
+                // Physical actions immediately cancel a generated reset.
+                if(raw[B_FIRE] || raw[B_BUILD] || raw[B_PICKAXE]
+                   || raw[B_EDIT] || raw[B_RESET] || raw[B_CONFIRM]) {
+                    reset_stage = 0;
+                    guard_timer = cfg[G_GUARD];
+                } else {
+                    run_reset();
+                }
+            }
+
+            // A shot after leaving edit/build can resume immediately. Never
+            // override an actual build/edit/macro state with the fire trigger.
+            combat_ready = !building && !editing && !pickaxe && !simple_active
+                           && !reset_stage && (guard_timer == 0 || raw[B_FIRE] > TRIGGER_MIN);
+            if(combat_ready) {
+                process_combat();
+            } else {
+                fire_elapsed = 0;
+                rapid_clock = 0;
+                shake_clock = 0;
+            }
+        }
+    }
+
+    status_code = 0;
+    if(enabled) {
+        status_code = 1;
+        if(shake_active && shake_strength == 0) status_code = 9;
+        if(shake_strength > 0) {
+            if(aim_ads) status_code = 8;
+            else status_code = 7;
+        }
+        if(pickaxe) status_code = 2;
+        if(building) status_code = 3;
+        if(editing || (guard_timer && !combat_ready)) status_code = 4;
+        if(reset_stage || simple_active) status_code = 5;
+    }
+    if(menu_open) status_code = 6;
+    if(status_code != old_status) {
+        old_status = status_code;
+        screen_dirty = 1;
+    }
+    screen_timer = bound(screen_timer - dt, 0, 100);
+    if(screen_dirty && screen_timer == 0) {
+        draw_screen();
+        screen_dirty = 0;
+        screen_timer = 100;
+    }
+}
+
+// 7. No background combos. Timed output is canceled directly in main.
+
+// 8. Functions.
+function bound(value, low, high) {
+    if(value < low) return low;
+    if(value > high) return high;
+    return value;
+}
+
+function wrap(value, count) {
+    if(value < 0) return count - 1;
+    if(value >= count) return 0;
+    return value;
+}
+
+function larger(first, second) {
+    if(first > second) return first;
+    return second;
+}
+
+function smaller(first, second) {
+    if(first < second) return first;
+    return second;
+}
+
+function metadata(index) {
+    if(index < G_COUNT) return index;
+    return G_COUNT + (index - G_COUNT) % P_COUNT;
+}
+
+function default_value(index) {
+    // Build gets pre-aim hip movement without either trigger being held.
+    if(index == G_COUNT + P_SHAKE) return 5;
+    if(index == G_COUNT + P_HIP) return 4;
+    return DEFAULTS[metadata(index)];
+}
+
+function defaults_all() {
+    for(idx = 0; idx < CFG_COUNT; idx++) {
+        cfg[idx] = default_value(idx);
+    }
+}
+
+function load_settings() {
+    saved_schema = get_pvar(SPVAR_1, 0, 32767, 0);
+    dirty = 0;
+    if(saved_schema == SCHEMA || saved_schema == SCHEMA_V2) {
+        for(idx = 0; idx < CFG_COUNT; idx++) {
+            meta = metadata(idx);
+            cfg[idx] = get_pvar(SPVAR_2 + idx, LIMIT_MIN[meta], LIMIT_MAX[meta], cfg[idx]);
+        }
+        if(saved_schema == SCHEMA_V2) {
+            if(cfg[G_CAP] == 6) cfg[G_CAP] = DEFAULTS[G_CAP];
+            dirty = 1;
+        }
+    }
+}
+
+function save_settings() {
+    if(dirty || get_pvar(SPVAR_1, 0, 32767, 0) != SCHEMA) {
+        // Invalidate first, mark valid last: interrupted saves load defaults.
+        set_pvar(SPVAR_1, 0);
+        for(idx = 0; idx < CFG_COUNT; idx++) {
+            set_pvar(SPVAR_2 + idx, cfg[idx]);
+        }
+        set_pvar(SPVAR_1, SCHEMA);
+        dirty = 0;
+    }
+    notice = T_SAVED;
+    notice_timer = 1000;
+    screen_dirty = 1;
+}
+
+function reset_runtime() {
+    building = 0;
+    editing = 0;
+    pickaxe = 0;
+    reset_stage = 0;
+    reset_timer = 0;
+    fire_elapsed = 0;
+    rapid_clock = 0;
+    shake_clock = 0;
+    simple_clock = 0;
+    simple_active = 0;
+    guard_timer = cfg[G_GUARD];
+}
+
+function controls_released() {
+    for(idx = 1; idx <= 20; idx++) {
+        if(idx >= PS4_RX && idx <= PS4_LY) {
+            if(abs(raw[idx]) > 20) return 0;
+        } else if(abs(raw[idx]) > 5) return 0;
+    }
+    if(raw[PS4_TOUCH]) return 0;
+    return 1;
+}
+
+function mute_controls() {
+    for(idx = 1; idx <= 20; idx++) {
+        set_val(idx, 0);
+    }
+    set_val(PS4_TOUCH, 0);
+}
+
+function menu_count() {
+    if(cfg[G_DETAILS]) {
+        if(menu_page == 0) return G_COUNT;
+        return P_COUNT;
+    }
+    if(menu_page == 0) return 6;
+    return 8;
+}
+
+function menu_setting() {
+    menu_item = bound(menu_item, 0, menu_count() - 1);
+    if(menu_page == 0) {
+        if(cfg[G_DETAILS]) return menu_item;
+        return BASIC_GLOBAL[menu_item];
+    }
+    if(cfg[G_DETAILS]) return G_COUNT + (menu_page - 1) * P_COUNT + menu_item;
+    return G_COUNT + (menu_page - 1) * P_COUNT + BASIC_MODE[menu_item];
+}
+
+function menu_controls() {
+    if(edge[PS4_CIRCLE]) {
+        menu_open = 0;
+        neutral_latch = 1;
+        screen_dirty = 1;
+    } else {
+        if(edge[PS4_L1] || edge[PS4_R1]) {
+            if(edge[PS4_R1]) menu_page = wrap(menu_page + 1, 3);
+            else menu_page = wrap(menu_page - 1, 3);
+            menu_item = 0;
+            repeat_direction = 0;
+            screen_dirty = 1;
+        }
+
+        menu_direction = 0;
+        if(raw[PS4_UP] && !raw[PS4_DOWN]) menu_direction = 1;
+        else if(raw[PS4_DOWN] && !raw[PS4_UP]) menu_direction = 2;
+        else if(raw[PS4_LEFT] && !raw[PS4_RIGHT]) menu_direction = 3;
+        else if(raw[PS4_RIGHT] && !raw[PS4_LEFT]) menu_direction = 4;
+        repeat_event = 0;
+        if(menu_direction == 0) {
+            repeat_direction = 0;
+        } else if(menu_direction != repeat_direction) {
+            repeat_direction = menu_direction;
+            repeat_timer = 350;
+            repeat_event = 1;
+        } else {
+            repeat_timer = repeat_timer - dt;
+            if(repeat_timer <= 0) {
+                repeat_timer = 85;
+                repeat_event = 1;
+            }
+        }
+
+        if(repeat_event) {
+            if(menu_direction == 1) menu_item = menu_item - 1;
+            if(menu_direction == 2) menu_item = menu_item + 1;
+            menu_item = wrap(menu_item, menu_count());
+            screen_dirty = 1;
+        }
+
+        menu_index = menu_setting();
+        menu_meta = metadata(menu_index);
+        if(repeat_event && (menu_direction == 3 || menu_direction == 4)) {
+            if(menu_direction == 3) cfg[menu_index] = cfg[menu_index] - STEPS[menu_meta];
+            else cfg[menu_index] = cfg[menu_index] + STEPS[menu_meta];
+            cfg[menu_index] = bound(cfg[menu_index], LIMIT_MIN[menu_meta], LIMIT_MAX[menu_meta]);
+            if(menu_index == G_DETAILS) menu_item = 0;
+            dirty = 1;
+            reset_runtime();
+        }
+        if(edge[PS4_SQUARE]) {
+            cfg[menu_index] = default_value(menu_index);
+            dirty = 1;
+            screen_dirty = 1;
+            reset_runtime();
+        }
+        if(edge[PS4_TRIANGLE]) {
+            defaults_all();
+            load_settings();
+            notice = T_LOADED;
+            notice_timer = 1000;
+            reset_runtime();
+            screen_dirty = 1;
+        }
+        if(edge[PS4_CROSS]) save_settings();
+    }
+}
+
+function track_state() {
+    if(edge[B_PICKAXE]) {
+        pickaxe = !pickaxe;
+        building = 0;
+        editing = 0;
+        guard_timer = cfg[G_GUARD];
+    }
+    if((edge[B_PREV] || edge[B_NEXT]) && !building && !editing) pickaxe = 0;
+
+    if(cfg[G_MODE] == 0) {
+        if(cfg[G_TRACK] && edge[B_BUILD]) {
+            if(editing) editing = 0;
+            else building = !building;
+            pickaxe = 0;
+            guard_timer = cfg[G_GUARD];
+        }
+        if(edge[B_EDIT]) {
+            if(cfg[G_EDIT] == 0) {
+                // Simple Edit is native: let Fortnite choose the edit/reset.
+                guard_timer = cfg[G_GUARD];
+            } else {
+                editing = !editing;
+                guard_timer = cfg[G_GUARD];
+            }
+        }
+        if(cfg[G_EDIT] == 1 && editing && edge[B_CONFIRM] && !edge[B_EDIT]) {
+            editing = 0;
+            guard_timer = cfg[G_GUARD];
+        }
+    } else {
+        // Circle can be a Pocket Item/action in Zero Build; never toggle build.
+        building = 0;
+        editing = 0;
+    }
+}
+
+function run_simple() {
+    if(cfg[G_MODE] == 0 && cfg[G_EDIT] == 0 && cfg[G_RESET]) {
+        // The physical L3 hold is replaced with independent press/release
+        // cycles. Releasing L3 clears output in this very main iteration.
+        set_val(B_EDIT, 0);
+        if(raw[B_EDIT] && !raw[B_FIRE] && !raw[B_BUILD]
+           && !raw[B_PICKAXE] && !pickaxe) {
+            simple_active = 1;
+            if(simple_clock < cfg[G_PULSE]) set_val(B_EDIT, 100);
+            simple_clock = (simple_clock + dt) % (cfg[G_PULSE] + cfg[G_GAP]);
+            guard_timer = cfg[G_GUARD];
+        } else {
+            simple_clock = 0;
+        }
+    } else {
+        simple_clock = 0;
+    }
+}
+
+function run_reset() {
+    set_val(B_EDIT, 0);
+    set_val(B_RESET, 0);
+    set_val(B_CONFIRM, 0);
+    set_val(B_FIRE, 0);
+    reset_duration = cfg[G_STEP];
+    if(reset_stage == 1) reset_duration = 20;
+    if(reset_stage == 2) {
+        set_val(B_EDIT, 100);
+    }
+    if(reset_stage == 4) set_val(B_RESET, 100);
+    if(reset_stage == 6) set_val(B_CONFIRM, 100);
+    reset_timer = reset_timer + dt;
+    if(reset_timer >= reset_duration) {
+        reset_timer = 0;
+        reset_stage = reset_stage + 1;
+        if(reset_stage > 7) {
+            reset_stage = 0;
+            editing = 0;
+            guard_timer = cfg[G_GUARD];
+        }
+    }
+}
+
+function activation_requested(mode) {
+    if(mode == 1) return aim_ads;
+    if(mode == 2) return aim_fire;
+    if(mode == 3) return aim_ads || aim_fire;
+    if(mode == 4) return aim_ads && aim_fire;
+    if(mode == 5) return 1;
+    return 0;
+}
+
+function process_combat() {
+    aim_ads = raw[B_ADS] > TRIGGER_MIN;
+    aim_fire = raw[B_FIRE] > TRIGGER_MIN;
+    look_x = raw[PS4_RX];
+    look_y = raw[PS4_RY];
+    // Filtering would destroy the small inputs native Tweak Zone can use.
+    if(!cfg[G_TWEAK] && cfg[G_DZ]) {
+        if(abs(look_x) <= cfg[G_DZ]) look_x = 0;
+        if(abs(look_y) <= cfg[G_DZ]) look_y = 0;
+    }
+    if(raw[B_ADS] > TRIGGER_MIN) {
+        look_x = look_x * cfg[G_ADS] / 100;
+        look_y = look_y * cfg[G_ADS] / 100;
+    }
+
+    firing = raw[B_ADS] > TRIGGER_MIN && raw[B_FIRE] > TRIGGER_MIN;
+    if(firing) {
+        if(cfg[base + P_RECOIL] && fire_elapsed >= cfg[base + P_DELAY]) {
+            ramp_time = smaller(fire_elapsed - cfg[base + P_DELAY], cfg[base + P_RAMP]);
+            // Two decimal digits keep intermediate values within signed 16-bit range.
+            ramp_time = ramp_time * 10;
+            ramp_percent = (ramp_time / cfg[base + P_RAMP]) * 10
+                         + ((ramp_time % cfg[base + P_RAMP]) * 10) / cfg[base + P_RAMP];
+            recoil_value = cfg[base + P_START]
+                         + (cfg[base + P_END] - cfg[base + P_START]) * ramp_percent / 100;
+            if(cfg[G_INVERT]) recoil_value = -recoil_value;
+            look_y = look_y + recoil_value * (100 - abs(raw[PS4_RY])) / 100;
+            look_x = look_x + cfg[base + P_HORIZ] * (100 - abs(raw[PS4_RX])) / 100;
+        }
+        if(cfg[base + P_RAPID]) {
+            if(rapid_clock < cfg[base + P_ON]) set_val(B_FIRE, 100);
+            else set_val(B_FIRE, 0);
+            rapid_clock = (rapid_clock + dt) % (cfg[base + P_ON] + cfg[base + P_OFF]);
+        } else {
+            rapid_clock = 0;
+        }
+        fire_elapsed = smaller(fire_elapsed + dt, 6000);
+    } else {
+        fire_elapsed = 0;
+        rapid_clock = 0;
+    }
+
+    shake_active = activation_requested(cfg[base + P_SHAKE]);
+    shake_strength = 0;
+    if(shake_active) {
+        if(aim_ads) {
+            shake_strength = AMPLITUDE[cfg[base + P_RADIUS]];
+            shake_delay = SPEED_MS[cfg[base + P_SPEED]];
+        } else {
+            shake_strength = AMPLITUDE[cfg[base + P_HIP]];
+            shake_delay = SPEED_MS[cfg[base + P_HIPSPEED]];
+        }
+        if(cfg[G_TWEAK]) shake_strength = smaller(shake_strength, cfg[G_CAP]);
+        // Keep full output near center, then fade as manual stick input takes over.
+        stick_extent = larger(abs(raw[PS4_RX]), abs(raw[PS4_RY]));
+        full_strength_extent = cfg[G_CUTOFF] / 3;
+        if(stick_extent > full_strength_extent) {
+            shake_strength = shake_strength
+                           * bound(cfg[G_CUTOFF] - stick_extent, 0, cfg[G_CUTOFF])
+                           / (cfg[G_CUTOFF] - full_strength_extent);
+        }
+        if(shake_delay == 0) shake_strength = 0;
+        if(shake_strength > 0) {
+            shake_clock = shake_clock % (8 * shake_delay);
+            shake_phase = (shake_clock / shake_delay) % 8;
+            wave_x = WAVE_X[shake_phase];
+            wave_y = WAVE_Y[shake_phase];
+            if(cfg[base + P_SHAPE] == 1) {
+                wave_x = DIAMOND_X[shake_phase];
+                wave_y = DIAMOND_Y[shake_phase];
+            }
+            if(cfg[base + P_SHAPE] == 2) wave_y = 0;
+            look_x = look_x + wave_x * shake_strength / 100;
+            look_y = look_y + wave_y * shake_strength / 100;
+            shake_clock = (shake_clock + dt) % (8 * shake_delay);
+        } else {
+            shake_clock = 0;
+        }
+    } else {
+        shake_clock = 0;
+    }
+
+    if(cfg[G_HAIR]) {
+        if(raw[B_ADS] > TRIGGER_MIN) set_val(B_ADS, 100);
+        else set_val(B_ADS, 0);
+        if(!firing || !cfg[base + P_RAPID]) {
+            if(raw[B_FIRE] > TRIGGER_MIN) set_val(B_FIRE, 100);
+            else set_val(B_FIRE, 0);
+        }
+    }
+    set_val(PS4_RX, bound(look_x, -100, 100));
+    set_val(PS4_RY, bound(look_y, -100, 100));
+}
+
+function draw_text(x, y, address, color) {
+    text_index = 0;
+    text_char = duint8(address);
+    while(text_char && text_index < 18) {
+        text_index = text_index + 1;
+        putc_oled(text_index, text_char);
+        text_char = duint8(address + text_index);
+    }
+    if(text_index) puts_oled(x, y, OLED_FONT_SMALL, text_index, color);
+}
+
+function draw_number(value, y) {
+    number_count = 0;
+    if(value < 0) {
+        number_count = 1;
+        putc_oled(number_count, 45);
+        value = -value;
+    }
+    number_divisor = 1;
+    while(value / number_divisor >= 10) number_divisor = number_divisor * 10;
+    while(number_divisor > 0) {
+        number_count = number_count + 1;
+        putc_oled(number_count, 48 + value / number_divisor);
+        value = value % number_divisor;
+        number_divisor = number_divisor / 10;
+    }
+    number_x = (128 - number_count * 7) / 2;
+    puts_oled(number_x, y, OLED_FONT_SMALL, number_count, OLED_WHITE);
+}
+
+function draw_center(address, y) {
+    text_index = 0;
+    while(duint8(address + text_index) && text_index < 18) text_index = text_index + 1;
+    draw_text((128 - text_index * 7) / 2, y, address, 1);
+}
+
+function draw_value() {
+    if(menu_index == G_MODE) {
+        draw_center(MODE_NAMES[cfg[G_MODE]], 40);
+    } else if(menu_index == G_EDIT) {
+        if(cfg[G_EDIT]) draw_center(T_CLASSIC, 40);
+        else draw_center(T_SIMPLE, 40);
+    } else if(menu_index == G_TWEAK) {
+        if(cfg[G_TWEAK]) draw_center(T_MICRO, 40);
+        else draw_center(T_ORBIT, 40);
+    } else if(menu_index == G_DETAILS) {
+        if(cfg[G_DETAILS]) draw_center(T_EXPERT, 40);
+        else draw_center(T_QUICK, 40);
+    } else if(menu_meta == G_COUNT + P_SHAKE) {
+        draw_center(ACTIVE_NAMES[cfg[menu_index]], 40);
+    } else if(menu_meta == G_COUNT + P_HIP || menu_meta == G_COUNT + P_RADIUS) {
+        draw_center(LEVEL_NAMES[cfg[menu_index]], 40);
+    } else if(menu_meta == G_COUNT + P_HIPSPEED || menu_meta == G_COUNT + P_SPEED) {
+        draw_center(SPEED_NAMES[cfg[menu_index]], 40);
+    } else if(menu_meta == G_COUNT + P_SHAPE) {
+        draw_center(SHAPE_NAMES[cfg[menu_index]], 40);
+    } else if(LIMIT_MIN[menu_meta] == 0 && LIMIT_MAX[menu_meta] == 1) {
+        if(cfg[menu_index]) draw_center(T_ON, 40);
+        else draw_center(T_OFF, 40);
+    } else {
+        draw_number(cfg[menu_index], 40);
+    }
+}
+
+function draw_screen() {
+    cls_oled(OLED_BLACK);
+    rect_oled(0, 0, 128, 12, 1, OLED_WHITE);
+    draw_text(3, 1, T_TITLE, OLED_BLACK);
+    if(dirty) draw_text(116, 1, T_PENDING, OLED_BLACK);
+    if(menu_open) {
+        if(menu_page == 0) draw_text(3, 15, T_GLOBAL, 1);
+        else draw_text(3, 15, MODE_NAMES[menu_page - 1], 1);
+        menu_index = menu_setting();
+        menu_meta = metadata(menu_index);
+        draw_text(3, 28, NAMES[menu_meta], 1);
+        draw_value();
+        if(notice) draw_text(3, 54, notice, 1);
+        else draw_text(3, 54, T_MENU_HELP, 1);
+        set_rgb(0, 30, 100);
+    } else {
+        draw_text(3, 15, MODE_NAMES[cfg[G_MODE]], 1);
+        draw_text(3, 28, ACTIVE_NAMES[cfg[G_COUNT + cfg[G_MODE] * P_COUNT + P_SHAKE]], 1);
+        if(status_code == 0) draw_text(3, 41, T_BYPASS, 1);
+        if(status_code == 1) draw_text(3, 41, T_COMBAT, 1);
+        if(status_code == 2) draw_text(3, 41, T_TOOL, 1);
+        if(status_code == 3) draw_text(3, 41, T_BUILDING, 1);
+        if(status_code == 4) draw_text(3, 41, T_EDITING, 1);
+        if(status_code == 5) draw_text(3, 41, T_RESET, 1);
+        if(status_code == 7) draw_text(3, 41, T_HIPLIVE, 1);
+        if(status_code == 8) draw_text(3, 41, T_ADSLIVE, 1);
+        if(status_code == 9) draw_text(3, 41, T_MANUAL, 1);
+        draw_text(3, 54, T_IDLE_HELP, 1);
+        if(status_code == 0) set_rgb(100, 0, 0);
+        else if(status_code == 3) set_rgb(100, 35, 0);
+        else if(status_code == 4 || status_code == 5) set_rgb(65, 0, 100);
+        else set_rgb(0, 70, 40);
+    }
+}
